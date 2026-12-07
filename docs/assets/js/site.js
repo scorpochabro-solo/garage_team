@@ -252,7 +252,7 @@
   const TOUR_MS = 3200;
   const USER_HOLD_MS = 9000;
   const ITEM_SHIFT = 6;        // px the active list item slides toward the car (see .svc-item.is-active)
-  const VEIL = 'rgba(6, 8, 6, 0.74)';
+  const VEIL = 'rgba(6, 8, 6, 0.50)';
   const VEIL_TEXTURE = 512;    // px: the veil is one small canvas gradient, stretched by CSS and moved by transform
 
   const spots = hotspots.map((h) => ({
@@ -417,21 +417,20 @@
   /* ---------- readout ---------- */
   function readoutHTML(d) {
     const price = d.price
-      ? `<b>${d.price}</b><span>${d.price_note || ''}</span>`
-      : '<span>Стоимость уточняйте по\u00a0телефону</span>';
+      ? `<span><b>${d.price}</b> ${d.price_note || ''}</span>`
+      : `<a class="svc-readout__call" href="tel:${readout.dataset.phone}"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Уточнить стоимость</a>`;
     return `
       <div class="svc-readout__icon"><svg class="ic" aria-hidden="true"><use href="#i-${d.icon}"/></svg></div>
       <div class="svc-readout__body">
-        <div class="svc-readout__cat">${d.cat}</div>
+        <div class="svc-readout__status">На схеме <span>${pad2(d.n)} / ${pad2(total)}</span></div>
         <div class="svc-readout__title">${d.name}</div>
         <div class="svc-readout__blurb">${d.blurb}</div>
-        <div class="svc-readout__status"><i></i>Зона ${pad2(d.n)} / ${pad2(total)} · узел найден</div>
       </div>
       <div class="svc-readout__price">${price}
-        <a class="link-arrow link-arrow--inline svc-readout__link" href="${d.href}">Подробнее <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="svc-readout__link" href="${d.href}">Об услуге <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>`;
   }
-  const roamHTML = '<div class="svc-readout__icon"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></div><div class="svc-readout__hint">Ведите прицел по автомобилю. Рядом с точкой он «прилипнет» к узлу и покажет услугу.</div>';
+  const roamHTML = '<div class="svc-readout__icon"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></div><div class="svc-readout__hint">Наведите на ближайшую отметку, чтобы посмотреть работы.</div>';
   let swapTimer = 0;
 
   /* the panel keeps one size for every service: the tallest of all its possible contents at the current width */
@@ -475,27 +474,23 @@
   }
 
   /* ---------- activation: only the previous and the next element are touched ---------- */
-  let active = null; let roaming = false; let userBusyUntil = 0; let listDimmed = false;
+  let active = null; let roaming = false; let userBusyUntil = 0;
 
   /**
    * @param {string|null} key
    * @param {boolean} fromUser pauses the auto-tour for a while
-   * @param {boolean} [viaRoam] activation by snapping while the pointer scans the car: the list is not dimmed then,
-   *   because fading 21 items in and out on every snap was the largest single hitch of the scan (a 100 ms frame)
    */
-  function setActive(key, fromUser, viaRoam) {
+  function setActive(key, fromUser) {
     if (fromUser) userBusyUntil = Date.now() + USER_HOLD_MS;
     if (active === key && key) return;
     [itemByKey.get(active), hotspotByKey.get(active)].forEach((n) => n && n.classList.remove('is-active'));
     [itemByKey.get(key), hotspotByKey.get(key)].forEach((n) => n && n.classList.add('is-active'));
-    const dim = !!key && !viaRoam;
-    if (dim !== listDimmed) { listDimmed = dim; stage.classList.toggle('has-active', dim); }
     active = key;
     const s = spotByKey.get(key);
     if (s) {
       moveTo(s.x, s.y, false);
       lockPulse();
-      if (data[key]) setTag(`${pad2(data[key].n)} · ${data[key].name}`);
+      if (data[key]) setTag(data[key].name);
       drawLine(key);
     } else {
       clearLines();
@@ -542,14 +537,14 @@
     spots.forEach((s) => { const d = Math.hypot(s.x - fx, (s.y - fy) * aspect); if (d < bestD) { bestD = d; best = s; } });
     if (best && bestD < SNAP) {
       roaming = false;   // snapped: locked on a hotspot, but the pointer is still scanning (rings stay calm)
-      if (active !== best.key) setActive(best.key, true, true);
+      if (active !== best.key) setActive(best.key, true);
       return;
     }
     const wasRoaming = roaming;
     setRoaming(true);
-    if (active) setActive(null, true, true);
+    if (active) setActive(null, true);
     moveTo(fx, fy, true);
-    setTag('сканирование…');
+    setTag('Выберите услугу');
     if (!wasRoaming) updateReadout(null, true);
   }
 
@@ -577,7 +572,7 @@
   /* ---------- auto tour; every looping CSS animation of the section pauses while it is off screen ---------- */
   let tourTimer = 0; let tourIdx = -1; let started = false;
   function tourTick() {
-    if (Date.now() < userBusyUntil || document.hidden || roaming) return;
+    if (Date.now() < userBusyUntil || document.hidden || roaming || stage.contains(document.activeElement)) return;
     tourIdx = (tourIdx + 1) % items.length;
     setActive(items[tourIdx].dataset.key, false);
   }
@@ -2353,6 +2348,7 @@
   const pools = Array.from(hero.querySelectorAll('[data-svet-pool]'));
   const lamps = Array.from(room.querySelectorAll('[data-svet-lamp]')).map((el, i) => ({
     el, btn: el.querySelector('button'), pool: pools[i] || null, on: true,
+    brushed: false, skipMouseClick: false,
     a: 0, v: 0,                            // angle (deg) and angular velocity (deg/s)
     f: 0.85 + (i % 3) * 0.12,              // each lamp takes a push a little differently, so they never swing in step
     x: 0, y: 0, shown: true,               // dome centre in hero coordinates; a lamp hidden by CSS is skipped
@@ -2468,26 +2464,62 @@
     [l.el, l.pool].forEach((n) => { if (n) { n.classList.toggle('is-off', !on); n.classList.toggle('is-relit', on); } });
     l.btn.setAttribute('aria-pressed', String(on));
   }
+  function toggleLamp(l) {
+    setLamp(l, !l.on);
+    push(l, (Math.random() < 0.5 ? -1 : 1) * 28);
+    sync();
+  }
   lamps.forEach((l) => {
-    l.btn.addEventListener('click', () => {
-      setLamp(l, !l.on);
-      push(l, (Math.random() < 0.5 ? -1 : 1) * 28);   // the hand that reaches for the switch nudges the lamp
-      sync();
+    l.btn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') l.skipMouseClick = false;
+    });
+    l.btn.addEventListener('click', (e) => {
+      // Moving in to click has already switched the lamp. Keyboard clicks have detail 0.
+      if (l.skipMouseClick && e.detail > 0) { l.skipMouseClick = false; return; }
+      toggleLamp(l);
     });
   });
 
+  const miniSwitch = document.querySelector('.svet-mini__switch');
+  if (miniSwitch) {
+    const mini = miniSwitch.closest('.svet-mini');
+    const toggleMini = () => {
+      const off = mini.classList.toggle('is-off');
+      miniSwitch.setAttribute('aria-pressed', String(!off));
+    };
+    miniSwitch.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse') toggleMini();
+    });
+    let pressedWithMouse = false;
+    miniSwitch.addEventListener('pointerdown', (event) => { pressedWithMouse = event.pointerType === 'mouse'; });
+    miniSwitch.addEventListener('click', (event) => {
+      if (!pressedWithMouse || event.detail === 0) toggleMini();
+    });
+  }
+
   /* ---------- the cursor brushes the lamps; in the dark it carries the hand lamp ---------- */
-  let px = -1; let py = -1;
+  let px = -1;
   hero.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
     const x = e.pageX - heroLeft; const y = e.pageY - heroTop;
-    if (px >= 0) {
-      const dx = x - px;
-      lamps.forEach((l) => { if (Math.abs(x - l.x) < l.r && Math.abs(y - l.y) < l.r) push(l, clamp(dx, -24, 24) * 1.1 * l.f); });
-    }
-    px = x; py = y;
+    lamps.forEach((l) => {
+      // Use the measured resting area so a swinging shade cannot retrigger under a still cursor.
+      const near = l.shown && Math.abs(x - l.x) < l.r && Math.abs(y - l.y) < l.r;
+      if (e.pointerType === 'mouse' && near !== l.brushed) {
+        l.brushed = near;
+        l.skipMouseClick = near;
+        if (near) toggleLamp(l);
+      }
+      if (near && px >= 0) push(l, clamp(x - px, -24, 24) * 1.1 * l.f);
+    });
+    px = x;
     if (useTorch) { gx = x; gy = y; if (dark) wake(); }
   }, { passive: true });
+  hero.addEventListener('pointerleave', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    px = -1;
+    lamps.forEach((l) => { l.brushed = false; l.skipMouseClick = false; });
+  });
 
   /* ---------- scrolling sways the row a little ---------- */
   let lastY = scrollY;

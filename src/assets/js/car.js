@@ -34,7 +34,7 @@
   const TOUR_MS = 3200;
   const USER_HOLD_MS = 9000;
   const ITEM_SHIFT = 6;        // px the active list item slides toward the car (see .svc-item.is-active)
-  const VEIL = 'rgba(6, 8, 6, 0.74)';
+  const VEIL = 'rgba(6, 8, 6, 0.50)';
   const VEIL_TEXTURE = 512;    // px: the veil is one small canvas gradient, stretched by CSS and moved by transform
 
   const spots = hotspots.map((h) => ({
@@ -199,21 +199,20 @@
   /* ---------- readout ---------- */
   function readoutHTML(d) {
     const price = d.price
-      ? `<b>${d.price}</b><span>${d.price_note || ''}</span>`
-      : '<span>Стоимость уточняйте по\u00a0телефону</span>';
+      ? `<span><b>${d.price}</b> ${d.price_note || ''}</span>`
+      : `<a class="svc-readout__call" href="tel:${readout.dataset.phone}"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Уточнить стоимость</a>`;
     return `
       <div class="svc-readout__icon"><svg class="ic" aria-hidden="true"><use href="#i-${d.icon}"/></svg></div>
       <div class="svc-readout__body">
-        <div class="svc-readout__cat">${d.cat}</div>
+        <div class="svc-readout__status">На схеме <span>${pad2(d.n)} / ${pad2(total)}</span></div>
         <div class="svc-readout__title">${d.name}</div>
         <div class="svc-readout__blurb">${d.blurb}</div>
-        <div class="svc-readout__status"><i></i>Зона ${pad2(d.n)} / ${pad2(total)} · узел найден</div>
       </div>
       <div class="svc-readout__price">${price}
-        <a class="link-arrow link-arrow--inline svc-readout__link" href="${d.href}">Подробнее <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="svc-readout__link" href="${d.href}">Об услуге <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>`;
   }
-  const roamHTML = '<div class="svc-readout__icon"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></div><div class="svc-readout__hint">Ведите прицел по автомобилю. Рядом с точкой он «прилипнет» к узлу и покажет услугу.</div>';
+  const roamHTML = '<div class="svc-readout__icon"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></div><div class="svc-readout__hint">Наведите на ближайшую отметку, чтобы посмотреть работы.</div>';
   let swapTimer = 0;
 
   /* the panel keeps one size for every service: the tallest of all its possible contents at the current width */
@@ -257,27 +256,23 @@
   }
 
   /* ---------- activation: only the previous and the next element are touched ---------- */
-  let active = null; let roaming = false; let userBusyUntil = 0; let listDimmed = false;
+  let active = null; let roaming = false; let userBusyUntil = 0;
 
   /**
    * @param {string|null} key
    * @param {boolean} fromUser pauses the auto-tour for a while
-   * @param {boolean} [viaRoam] activation by snapping while the pointer scans the car: the list is not dimmed then,
-   *   because fading 21 items in and out on every snap was the largest single hitch of the scan (a 100 ms frame)
    */
-  function setActive(key, fromUser, viaRoam) {
+  function setActive(key, fromUser) {
     if (fromUser) userBusyUntil = Date.now() + USER_HOLD_MS;
     if (active === key && key) return;
     [itemByKey.get(active), hotspotByKey.get(active)].forEach((n) => n && n.classList.remove('is-active'));
     [itemByKey.get(key), hotspotByKey.get(key)].forEach((n) => n && n.classList.add('is-active'));
-    const dim = !!key && !viaRoam;
-    if (dim !== listDimmed) { listDimmed = dim; stage.classList.toggle('has-active', dim); }
     active = key;
     const s = spotByKey.get(key);
     if (s) {
       moveTo(s.x, s.y, false);
       lockPulse();
-      if (data[key]) setTag(`${pad2(data[key].n)} · ${data[key].name}`);
+      if (data[key]) setTag(data[key].name);
       drawLine(key);
     } else {
       clearLines();
@@ -324,14 +319,14 @@
     spots.forEach((s) => { const d = Math.hypot(s.x - fx, (s.y - fy) * aspect); if (d < bestD) { bestD = d; best = s; } });
     if (best && bestD < SNAP) {
       roaming = false;   // snapped: locked on a hotspot, but the pointer is still scanning (rings stay calm)
-      if (active !== best.key) setActive(best.key, true, true);
+      if (active !== best.key) setActive(best.key, true);
       return;
     }
     const wasRoaming = roaming;
     setRoaming(true);
-    if (active) setActive(null, true, true);
+    if (active) setActive(null, true);
     moveTo(fx, fy, true);
-    setTag('сканирование…');
+    setTag('Выберите услугу');
     if (!wasRoaming) updateReadout(null, true);
   }
 
@@ -359,7 +354,7 @@
   /* ---------- auto tour; every looping CSS animation of the section pauses while it is off screen ---------- */
   let tourTimer = 0; let tourIdx = -1; let started = false;
   function tourTick() {
-    if (Date.now() < userBusyUntil || document.hidden || roaming) return;
+    if (Date.now() < userBusyUntil || document.hidden || roaming || stage.contains(document.activeElement)) return;
     tourIdx = (tourIdx + 1) % items.length;
     setActive(items[tourIdx].dataset.key, false);
   }

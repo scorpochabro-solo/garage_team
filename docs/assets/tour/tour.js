@@ -7,10 +7,14 @@
   const dir = new URL('.', document.currentScript.src);
   const photo = name => new URL(name + '.webp', dir).href;
   const names = Object.fromEntries(links.map(link => [link.dataset.scene, link.textContent]));
+  const desktop = matchMedia('(min-width: 1024px) and (any-pointer: fine)');
+  const desktopFov = 120;
+  const mobileFov = 105;
+  const openingFov = () => desktop.matches ? desktopFov : mobileFov;
   const scenes = {};
   function scene(id, yaw, pitch, target, direction, height) {
     scenes[id] = {
-      type: 'equirectangular', panorama: photo(id), yaw, pitch, hfov: 105,
+      type: 'equirectangular', panorama: photo(id), yaw, pitch,
       hotSpots: [{ type: 'scene', sceneId: target, text: names[target], yaw: direction, pitch: height }]
     };
   }
@@ -38,14 +42,19 @@
   try {
     area.replaceChildren();
     viewer = window.pannellum.viewer(area, {
-      default: { firstScene: 'reception', autoLoad: true, mouseZoom: 'fullscreenonly',
+      default: { firstScene: 'reception', autoLoad: true, mouseZoom: 'fullscreenonly', hfov: openingFov(),
         sceneFadeDuration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220,
         strings: { loadingLabel: 'Загрузка панорамы…' } },
       scenes
     });
     viewer.on('load', () => {
       ready = true;
+      viewer.setHfov(openingFov(), 0);
       hint.textContent = 'Поворачивайте обзор пальцем или мышью. Стрелка ведёт к соседней точке.';
+    });
+    desktop.addEventListener('change', () => {
+      const previousFov = desktop.matches ? mobileFov : desktopFov;
+      if (ready && Math.abs(viewer.getHfov() - previousFov) < 0.1) viewer.setHfov(openingFov(), 0);
     });
     viewer.on('scenechange', select);
     viewer.on('error', fallback);

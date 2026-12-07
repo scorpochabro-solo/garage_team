@@ -43,7 +43,7 @@
 .fonar__pool { position: absolute; left: 0; top: 0; width: clamp(450px, 41.4vw, 792px); height: clamp(375px, 34.5vw, 660px);
   background: radial-gradient(closest-side, rgba(255, 170, 92, 0.045), rgba(255, 170, 92, 0.016) 55%, transparent); }
 /* while the pendant is still off (fonar.js sets [hidden]): unseen, but keeping its size for the geometry */
-.fonar__pool[hidden] { display: block; visibility: hidden; }
+.is-fonar:has(.svet-mini.is-off) .fonar__pool, .fonar__pool[hidden] { display: block; visibility: hidden; }
 
 /* the fall-off of the light: the section's own ground (--fonar-ground, read by fonar.js) laid over the pool, clear in
    the middle and solid at the rim and in the corners. Over a plain ground this is exactly a soft mask, but it blends

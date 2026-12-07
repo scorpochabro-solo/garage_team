@@ -104,9 +104,9 @@ _DOT = '<i class="oc__dot" aria-hidden="true"></i>'
 
 # ---------- status in the header and the mobile menu ----------
 def topline_item() -> str:
-    """Desktop top line: the plain hours without JS, «● Открыто · до 19:00» with it; leads to the hours on /contacts/.
+    """Desktop top line: the plain hours without JS, «Открыто · до 19:00» with it; leads to the hours on /contacts/.
     data-oc-brief: the short closed form («Закрыто · до завтра, 9:00»), never longer than the plain hours it replaces."""
-    return (f'<a class="topline__item oc" href="/contacts/#hours" data-oc="{_data(D.HOURS)}" data-oc-brief>{icon("clock")}{_DOT}'
+    return (f'<a class="topline__item oc" href="/contacts/#hours" data-oc="{_data(D.HOURS)}" data-oc-brief>{icon("clock")}'
             f'<span class="oc__text">{esc(compact(D.HOURS))}</span><span class="sr-only">, часы работы</span></a>')
 
 

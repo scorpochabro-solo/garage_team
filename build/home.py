@@ -68,18 +68,19 @@ def hero():
 
 def ticker():
     items = "".join(f'<span class="ticker__item">{esc(c["name"])}</span>' for c in D.CATEGORIES)
-    return f'<div class="ticker" aria-hidden="true"><div class="ticker__track">{items}{items}</div></div>'
+    return f"""<div class="ticker">
+      <a class="ticker__index" href="/services.html">Все услуги {icon('arrow-up-right')}</a>
+      <div class="ticker__window" aria-hidden="true"><div class="ticker__track">{items}{items}</div></div>
+    </div>"""
 
 
 def _hotspot_payload():
     payload = {}
     for i, h in enumerate(D.HOTSPOTS):
         svc = D.BY_PATH.get(h["href"])
-        cat = D.category_of(svc) if svc else None
         best = D.price_from(svc) if svc else None
         payload[h["key"]] = {
             "name": h["name"],
-            "cat": (cat["name"] if cat and cat["href"] != h["href"] else "Направление услуг"),
             "blurb": h["blurb"],
             "price": f"от {D.fmt_amount(best)}" if best else "",
             "price_note": "",
@@ -98,7 +99,7 @@ def services_map():
 
     def item(h):
         return (f'<a class="svc-item" href="{h["href"]}" data-key="{h["key"]}" data-side="{h["side"]}">'
-                f'<span class="svc-item__n">{order[h["key"]]:02d}</span>'
+                f'<span class="svc-item__n" aria-hidden="true">{order[h["key"]]:02d}</span>'
                 f'<span class="svc-item__icon">{icon(h["icon"])}</span><span>{esc(h["name"])}</span></a>')
 
     hotspots = "".join(
@@ -112,7 +113,7 @@ def services_map():
   <div class="wrap">
     <div class="sec-head reveal">
       <div><p class="eyebrow">// 01 — Что мы делаем</p><h2 class="h2 sec-head__title" id="services-title">Наши услуги</h2></div>
-      <p class="sec-head__aside">Наведите на услугу или на точку на автомобиле — покажем, что входит в работу. Всего {len(D.CATEGORIES)} {D.plural(len(D.CATEGORIES), 'направление', 'направления', 'направлений')} и {total_works} видов работ.</p>
+      <p class="sec-head__aside">Выберите услугу в списке или на схеме автомобиля. В каталоге {len(D.CATEGORIES)} {D.plural(len(D.CATEGORIES), 'направление', 'направления', 'направлений')} и {total_works} видов работ.</p>
     </div>
     <div class="svc-stage reveal" data-svc-stage>
       <div class="svc-col svc-col--left">{"".join(item(h) for h in left)}</div>
@@ -127,10 +128,10 @@ def services_map():
           </div>
           {hotspots}
         </div>
-        <div class="svc-readout-box">
-          <div class="svc-readout" data-readout aria-live="polite">
+        <div class="svc-readout-box" data-look="panorama">
+          <div class="svc-readout" data-readout data-phone="{D.PHONE_TEL}" aria-live="polite">
             <div class="svc-readout__icon">{icon('info')}</div>
-            <div class="svc-readout__hint">Наведите на услугу или проведите курсором по автомобилю — здесь появится описание работы. На телефоне нажмите на точку.</div>
+            <div class="svc-readout__hint">Выберите точку на автомобиле, чтобы посмотреть описание работ.</div>
           </div>
         </div>
       </div>

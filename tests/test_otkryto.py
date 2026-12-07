@@ -75,6 +75,7 @@ class HoursTest(unittest.TestCase):
 
     def test_markup_carries_the_week_and_keeps_plain_hours(self):
         top = O.topline_item()
+        self.assertNotIn("oc__dot", top)
         self.assertIn(D.esc(O.compact(D.HOURS)), top, "without JS the top line shows the plain hours")
         data = re.search(r'data-oc="([^"]+)"', top).group(1)
         self.assertEqual(json.loads(data.replace("&quot;", '"'))["week"], O.week(D.HOURS))

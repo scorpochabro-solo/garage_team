@@ -22,9 +22,8 @@
 :is([data-oc-state="open"], [data-oc-state="soon"]) .oc__word { color: var(--oc-c); }
 .oc__sep { opacity: 0.5; }
 
-/* ---------- header top line: the dot stands where the clock icon was ---------- */
+/* ---------- header top line: live hours are text only ---------- */
 .topline .oc.is-live > .ic { display: none; }
-.topline .oc__dot { width: 7px; height: 7px; margin-inline: 4px; }
 /* the status is up to 13px wider than the plain hours («Закрыто · до понедельника, 9:00»), and between 1241 and 1300px
    the six items did not fit even before it: the e-mail (header.css hides it up to 1240px) goes up to 1300px,
    and the narrowest desktop gets slightly closer items */

@@ -144,10 +144,12 @@ def room():
 
 
 def mini():
-    """Decorative: hangs from the top edge of the contacts section; svet.css switches it on with the .reveal of its block."""
-    return """<div class="svet-mini" aria-hidden="true">
+    """The pendant above the workshop gallery."""
+    return """<div class="svet-mini">
         <span class="svet-lamp__cord"></span>
         <span class="svet-mini__glow"></span>
-        <svg class="svet-mini__body" viewBox="0 0 104 92" focusable="false"><use href="#svet-lamp"/></svg>
-        <span class="svet-lamp__bulb"></span>
+        <button class="svet-mini__switch" type="button" aria-label="Лампа над галереей" aria-pressed="true">
+          <svg class="svet-mini__body" viewBox="0 0 104 92" aria-hidden="true" focusable="false"><use href="#svet-lamp"/></svg>
+          <span class="svet-lamp__bulb"></span>
+        </button>
       </div>"""

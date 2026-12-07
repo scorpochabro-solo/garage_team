@@ -18,6 +18,7 @@
   const pools = Array.from(hero.querySelectorAll('[data-svet-pool]'));
   const lamps = Array.from(room.querySelectorAll('[data-svet-lamp]')).map((el, i) => ({
     el, btn: el.querySelector('button'), pool: pools[i] || null, on: true,
+    brushed: false, skipMouseClick: false,
     a: 0, v: 0,                            // angle (deg) and angular velocity (deg/s)
     f: 0.85 + (i % 3) * 0.12,              // each lamp takes a push a little differently, so they never swing in step
     x: 0, y: 0, shown: true,               // dome centre in hero coordinates; a lamp hidden by CSS is skipped
@@ -133,26 +134,62 @@
     [l.el, l.pool].forEach((n) => { if (n) { n.classList.toggle('is-off', !on); n.classList.toggle('is-relit', on); } });
     l.btn.setAttribute('aria-pressed', String(on));
   }
+  function toggleLamp(l) {
+    setLamp(l, !l.on);
+    push(l, (Math.random() < 0.5 ? -1 : 1) * 28);
+    sync();
+  }
   lamps.forEach((l) => {
-    l.btn.addEventListener('click', () => {
-      setLamp(l, !l.on);
-      push(l, (Math.random() < 0.5 ? -1 : 1) * 28);   // the hand that reaches for the switch nudges the lamp
-      sync();
+    l.btn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') l.skipMouseClick = false;
+    });
+    l.btn.addEventListener('click', (e) => {
+      // Moving in to click has already switched the lamp. Keyboard clicks have detail 0.
+      if (l.skipMouseClick && e.detail > 0) { l.skipMouseClick = false; return; }
+      toggleLamp(l);
     });
   });
 
+  const miniSwitch = document.querySelector('.svet-mini__switch');
+  if (miniSwitch) {
+    const mini = miniSwitch.closest('.svet-mini');
+    const toggleMini = () => {
+      const off = mini.classList.toggle('is-off');
+      miniSwitch.setAttribute('aria-pressed', String(!off));
+    };
+    miniSwitch.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'mouse') toggleMini();
+    });
+    let pressedWithMouse = false;
+    miniSwitch.addEventListener('pointerdown', (event) => { pressedWithMouse = event.pointerType === 'mouse'; });
+    miniSwitch.addEventListener('click', (event) => {
+      if (!pressedWithMouse || event.detail === 0) toggleMini();
+    });
+  }
+
   /* ---------- the cursor brushes the lamps; in the dark it carries the hand lamp ---------- */
-  let px = -1; let py = -1;
+  let px = -1;
   hero.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
     const x = e.pageX - heroLeft; const y = e.pageY - heroTop;
-    if (px >= 0) {
-      const dx = x - px;
-      lamps.forEach((l) => { if (Math.abs(x - l.x) < l.r && Math.abs(y - l.y) < l.r) push(l, clamp(dx, -24, 24) * 1.1 * l.f); });
-    }
-    px = x; py = y;
+    lamps.forEach((l) => {
+      // Use the measured resting area so a swinging shade cannot retrigger under a still cursor.
+      const near = l.shown && Math.abs(x - l.x) < l.r && Math.abs(y - l.y) < l.r;
+      if (e.pointerType === 'mouse' && near !== l.brushed) {
+        l.brushed = near;
+        l.skipMouseClick = near;
+        if (near) toggleLamp(l);
+      }
+      if (near && px >= 0) push(l, clamp(x - px, -24, 24) * 1.1 * l.f);
+    });
+    px = x;
     if (useTorch) { gx = x; gy = y; if (dark) wake(); }
   }, { passive: true });
+  hero.addEventListener('pointerleave', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    px = -1;
+    lamps.forEach((l) => { l.brushed = false; l.skipMouseClick = false; });
+  });
 
   /* ---------- scrolling sways the row a little ---------- */
   let lastY = scrollY;

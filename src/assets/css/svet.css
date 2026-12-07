@@ -152,6 +152,7 @@
 .svet-lit { position: relative; --warm: 255, 212, 158; --mini-w: 56px; --i: 0; }
 .svet-mini { position: absolute; left: clamp(4.5rem, 12vw, 8.5rem); top: calc(-1 * var(--section-y)); width: var(--mini-w); height: calc(var(--section-y) - 1.4rem); pointer-events: none; }
 .svet-mini .svet-lamp__cord { height: calc(100% - var(--mini-w) * 0.85); }
+.svet-mini__switch { position: absolute; inset: auto 0 0; width: 100%; height: max(44px, calc(var(--mini-w) * 92 / 104)); pointer-events: auto; }
 .svet-mini__body { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(var(--mini-w) * 92 / 104); overflow: visible; }
 .svet-mini .svet-lamp__bulb { top: auto; bottom: 0; height: calc(var(--mini-w) * 0.09); opacity: 0; }
 /* the light falls on the heading below: a soft wedge from the bulb that fades with distance */
@@ -160,5 +161,5 @@
   background: conic-gradient(from 146deg at 50% 0%, transparent 0deg, rgba(var(--warm), 0.1) 22deg, rgba(var(--warm), 0.16) 34deg, rgba(var(--warm), 0.1) 46deg, transparent 68deg);
   -webkit-mask-image: radial-gradient(ellipse 50% 100% at 50% 0%, #000 10%, rgba(0, 0, 0, 0.5) 45%, transparent 85%);
   mask-image: radial-gradient(ellipse 50% 100% at 50% 0%, #000 10%, rgba(0, 0, 0, 0.5) 45%, transparent 85%); }
-.svet-lit.is-in :is(.svet-mini .svet-lamp__bulb, .svet-mini__glow) { opacity: 1; animation: svet-on 1s 0.7s linear backwards; }
+.svet-lit.is-in .svet-mini:not(.is-off) :is(.svet-lamp__bulb, .svet-mini__glow) { opacity: 1; animation: svet-on 1s 0.7s linear backwards; }
 @media (max-width: 640px) { .svet-lit { --mini-w: 46px; } }

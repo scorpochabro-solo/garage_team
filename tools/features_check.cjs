@@ -62,10 +62,14 @@ async function home(page, phone) {
   // «Свет ламп»: every lamp off -> the dark room with the neon; any lamp brings the light back
   const lampBtns = page.locator('[data-svet-lamp] button:visible');
   const n = await lampBtns.count();
-  for (let i = 0; i < n; i += 1) await lampBtns.nth(i).click();
+  for (let i = 0; i < n; i += 1) {
+    if (phone) await lampBtns.nth(i).tap();
+    else await lampBtns.nth(i).hover();
+  }
   await page.waitForTimeout(900);
   const dark = await page.evaluate(() => document.querySelector('.hero--svet').classList.contains('is-dark'));
-  await lampBtns.first().click();
+  if (phone) await lampBtns.first().tap();
+  else await lampBtns.first().hover();
   await page.waitForTimeout(400);
   const lit = await page.evaluate(() => !document.querySelector('.hero--svet').classList.contains('is-dark'));
   line(n >= 2 && dark && lit, '«Свет ламп»: lamps off -> dark room, one lamp -> light', `${n} lamps`);
