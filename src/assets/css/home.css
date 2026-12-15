@@ -180,3 +180,43 @@
 .map__label .ic { color: var(--accent); }
 .map__label:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 @media (max-width: 900px) { .contacts { grid-template-columns: 1fr; } .map { min-height: 320px; } }
+
+#tab-zima[hidden], #zima[hidden] { display: none; }
+
+.review__meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
+.review__meta b { font-size: 1.05rem; line-height: 1.3; letter-spacing: -.025em; }
+.review__meta time { font-size: .84rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.review--summary .review__text::before { display: none; }
+.review--summary .review__who a { color: var(--accent); margin-top: .25rem; font-size: .875rem; }
+.theme-paper .review--summary .review__who a { color: #116438; }
+.review--summary .review__who a:hover { text-decoration: underline; }
+
+/* Vehicle search and optional request details. */
+.rq .field { min-width: 0; align-content: start; }
+.car-picker { position: relative; min-width: 0; }
+.car-options:not([hidden]) {
+  position: absolute; z-index: 8; top: calc(100% + 4px); inset-inline: 0;
+  max-height: min(32vh, 256px); overflow: auto; overscroll-behavior: contain;
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--line-2);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 22%); border-radius: 4px;
+}
+.car-options > div {
+  padding: .8rem 1rem; line-height: 1.4; font-size: .94rem; min-height: 46px; overflow-wrap: anywhere;
+}
+.car-options [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: .75rem; cursor: pointer; }
+.car-options small { flex: none; font-size: .8rem; color: var(--text-2); }
+.car-options [aria-selected="true"], .car-options [role="option"]:hover {
+  background: var(--surface-2); box-shadow: inset 3px 0 var(--accent);
+}
+.car-details .field__label { flex-wrap: wrap; }
+.car-details .field__label .field__hint { margin-left: auto; font-weight: 400; }
+@media (max-width: 719px) {
+  .car-details .input, .car-picker .input { font-size: 16px; }
+}
+
+@media (min-width: 760px) {
+  #reviews-track .review { width: calc((100% - 1rem) / 2); }
+}
+@media (min-width: 1120px) {
+  #reviews-track .review { width: calc((100% - 2rem) / 3); }
+}

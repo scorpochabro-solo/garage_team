@@ -25,14 +25,130 @@
     return ok;
   };
 
-  const fill = (select, placeholder, rows) => {
-    select.innerHTML = '';
-    const opt = document.createElement('option');
-    opt.value = '-1'; opt.textContent = placeholder;
-    select.appendChild(opt);
-    rows.forEach((r) => { const o = document.createElement('option'); o.value = String(r.id); o.textContent = r.name; select.appendChild(o); });
-    select.disabled = false;
+  // Display a readable label but submit only the matched catalogue ID.
+  const aliases = {
+    BMW: 'бмв', Mercedes: 'мерседес мерс mercedesbenz', Audi: 'ауди', Volkswagen: 'фольксваген фольц vw',
+    Toyota: 'тойота тоёта', Lexus: 'лексус', Porsche: 'порше порш', Volvo: 'вольво', Nissan: 'ниссан нисан',
+    Hyundai: 'хендай хундай хёндай хенде', Kia: 'киа кия', Skoda: 'шкода', Renault: 'рено', Mazda: 'мазда',
+    Honda: 'хонда', Mitsubishi: 'митсубиси мицубиси', Ford: 'форд', Chevrolet: 'шевроле', Chery: 'чери',
+    Haval: 'хавал хавейл', Geely: 'джили', Subaru: 'субару', Infiniti: 'инфинити', ВАЗ: 'лада lada vaz'
   };
+  const keyOf = s => s.toLowerCase().replace(/ё/g, 'е').replace(/[\s.-]/g, '').replace(/[авекмнорстух]/g,
+    c => 'abekmhopctyx'['авекмнорстух'.indexOf(c)]);
+
+  function picker(input, onChange, isBrand = false) {
+    const list = input.parentElement.querySelector('[role=listbox]');
+    const id = input.parentElement.querySelector('input[type="hidden"]');
+    const hint = input.placeholder;
+    let items = [], matches = [], active = -1;
+    const close = () => {
+      active = -1;
+      list.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    };
+    const reset = (rows = [], placeholder = hint) => {
+      close();
+      input.value = '';
+      id.value = '-1';
+      input.disabled = !rows.length;
+      input.placeholder = placeholder;
+      G.setError(input, false);
+      items = rows.map(row => {
+        const synonyms = isBrand && aliases[row.name] ? aliases[row.name].split(' ') : [];
+        return { row, keys: [row.name, ...synonyms].map(keyOf) };
+      });
+    };
+    const set = item => {
+      const value = item ? String(item.row.id) : '-1';
+      if (id.value === value) return;
+      id.value = value;
+      onChange?.(item?.row);
+    };
+    const choose = item => {
+      input.value = item.row.name;
+      G.setError(input, false);
+      close();
+      set(item);
+    };
+    const highlight = index => {
+      if (active >= 0) list.children[active].setAttribute('aria-selected', 'false');
+      active = index;
+      const option = list.children[index];
+      option.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', option.id);
+      if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
+      else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight)
+        list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    };
+    const suggest = () => {
+      const key = keyOf(input.value);
+      close();
+      if (!key && (isBrand || input.id === 'tecdoc_car_model')) return;
+      const starts = item => item.keys.some(k => k.startsWith(key));
+      matches = items.filter(item => item.keys.some(k => k.includes(key)))
+        .sort((a, b) => Number(starts(b)) - Number(starts(a)));
+      list.replaceChildren();
+      for (const [i, item] of matches.entries()) {
+        const el = document.createElement('div');
+        el.id = list.id + '_' + i;
+        el.dataset.carId = item.row.id;
+        el.setAttribute('role', 'option');
+        el.setAttribute('aria-selected', 'false');
+        el.textContent = item.row.name;
+        if (Number(item.row.year_start)) {
+          const years = document.createElement('small');
+          years.textContent = item.row.year_start + '–' + (Number(item.row.year_end) || 'н. в.');
+          el.append(years);
+        }
+        el.addEventListener('click', () => choose(item));
+        list.append(el);
+      }
+      if (!matches.length) {
+        const empty = document.createElement('div');
+        empty.setAttribute('role', 'status');
+        empty.textContent = input.getAttribute('aria-required') === 'true'
+          ? 'Нет совпадений. Проверьте ввод или укажите автомобиль вручную.'
+          : 'Нет в списке. Передадим менеджеру ваш вариант.';
+        list.append(empty);
+      }
+      list.hidden = false;
+      list.scrollTop = 0;
+      input.setAttribute('aria-expanded', 'true');
+    };
+    list.addEventListener('mousedown', e => e.preventDefault());
+    input.addEventListener('input', () => {
+      const key = keyOf(input.value);
+      const exact = items.filter(item => item.keys.includes(key));
+      set(exact.length === 1 ? exact[0] : null);
+      suggest();
+    });
+    input.addEventListener('focus', suggest);
+    input.addEventListener('click', () => { if (list.hidden) suggest(); });
+    input.addEventListener('blur', () => {
+      const item = items.find(item => String(item.row.id) === id.value);
+      if (item) input.value = item.row.name;
+      close();
+    });
+    input.addEventListener('keydown', e => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') close();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!list.hidden && matches.length) choose(matches[active < 0 ? 0 : active]);
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (list.hidden) suggest();
+      if (list.hidden || !matches.length) return;
+      e.preventDefault();
+      highlight(e.key === 'ArrowDown' ? (active + 1) % matches.length : (active <= 0 ? matches.length : active) - 1);
+    });
+    return { reset, valid() {
+      const valid = id.value !== '-1';
+      if (!input.disabled) G.setError(input, !valid);
+      return valid;
+    } };
+  }
 
   const postJSON = async (url, params) => {
     const res = await fetch(url, { method: 'POST', body: params ? new URLSearchParams(params) : undefined, headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }, credentials: 'same-origin' });
@@ -53,7 +169,6 @@
     const type = $('#tecdoc_car_type', form);
     const alertBox = $('[data-alert]', form);
     const success = $('[data-success]', form);
-    let models = {};
     let current = 1;
 
     G.clearErrorsOnInput(form);
@@ -77,52 +192,97 @@
       const isSelect = mode === 'select';
       if (modeInput) modeInput.value = isSelect ? '1' : '2';
       if (selectMode) selectMode.hidden = !isSelect;
+      if (!isSelect) {
+        const manualBrand = $('#text_car_brand', form);
+        if (!manualBrand.value.trim()) {
+          manualBrand.value = brand.value.trim();
+          $('#text_car_model', form).value = model.value.trim();
+          $('#text_car_year', form).value = year.value.trim();
+        }
+      }
       if (textMode) textMode.hidden = isSelect;
-      $$('[data-mode-toggle]', form).forEach((b) => { b.textContent = isSelect ? 'Не нашли свой автомобиль?' : 'Выбрать из списка'; });
+      $$('[data-mode-toggle]', form).forEach((b) => { b.textContent = isSelect ? 'Указать вручную' : 'Вернуться к поиску'; });
       if (note) G.toast(note, 'err');
     };
     $$('[data-mode-toggle]', form).forEach((b) => b.addEventListener('click', () => setMode(modeInput && modeInput.value === '1' ? 'text' : 'select')));
 
-    /* dependent selects (backend of garage.team) */
-    if (brand && model && year && type) {
-      brand.addEventListener('change', async () => {
-        fill(model, 'Выберите модель', []); model.disabled = true;
-        fill(year, 'Выберите год', []); year.disabled = true;
-        fill(type, 'Выберите модификацию', []); type.disabled = true;
-        if (brand.value === '-1') return;
-        try {
-          const json = await postJSON('/findcar/requestmodels/id/' + encodeURIComponent(brand.value));
-          const rows = (json && json.data) || [];
-          models = {};
-          rows.forEach((r) => { models[r.id] = r; });
-          fill(model, 'Выберите модель', rows);
-          model.focus();
-        } catch (_) {
-          setMode('text', 'Список моделей сейчас недоступен — укажите автомобиль вручную');
-        }
-      });
-      model.addEventListener('change', () => {
-        fill(year, 'Выберите год', []); year.disabled = true;
-        fill(type, 'Выберите модификацию', []); type.disabled = true;
-        const m = models[model.value];
-        if (!m) return;
+    const mileage = $('#car_mileage', form);
+    const km = () => mileage.value.replace(/\s/g, '');
+    mileage.addEventListener('blur', () => {
+      if (/^\d+$/.test(km())) mileage.value = km().replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    });
+    // The existing request contract accepts a comment, not an odometer update.
+    form.addEventListener('formdata', ({ formData }) => {
+      const field = 'request_part[comment]';
+      const unused = modeInput.value === '1' ? textMode : selectMode;
+      $$('input[name]', unused).forEach(f => formData.delete(f.name));
+      const lines = [];
+      if (km()) lines.push('Пробег ' + km() + ' км');
+      if (modeInput.value === '1' && type.value.trim() && formData.get('request_part[tecdoc_car_type]') === '-1')
+        lines.push('Модификация ' + type.value.trim());
+      if (lines.length) formData.set(field, [...lines, formData.get(field)].filter(Boolean).join('\n'));
+    });
+
+    let modelRequest = 0, typeRequest = 0;
+    let selectedModel;
+    const typePicker = picker(type);
+    year.inputMode = 'numeric';
+    const yearPicker = picker(year, async choice => {
+      const request = ++typeRequest;
+      typePicker.reset();
+      if (!choice) return;
+      try {
+        const rows = window.GARAGE_LOCAL_CATALOG
+          ? selectedModel.types.filter(({ years }) =>
+            (!years[0] || choice.id >= +years[0]) && (!years[1] || choice.id <= +years[1]))
+          : (await postJSON('/findcar/requestsizes/', { id: selectedModel.id, year: choice.id })).data;
+        if (request === typeRequest) typePicker.reset(rows || [], rows?.length ? undefined : 'Нет данных');
+      } catch (_) {
+        if (request === typeRequest) typePicker.reset([], 'Список недоступен');
+      }
+    });
+    const modelPicker = picker(model, choice => {
+      ++typeRequest;
+      selectedModel = choice;
+      typePicker.reset();
+      const years = [];
+      if (choice) {
         const now = new Date().getFullYear();
-        const start = Number(m.year_start) || now - 30;
-        const end = Number(m.year_end) || now;
-        const rows = [];
-        for (let y = end; y >= start; y -= 1) rows.push({ id: y, name: String(y) });
-        fill(year, 'Выберите год', rows);
-        year.focus();
-      });
-      year.addEventListener('change', async () => {
-        fill(type, 'Выберите модификацию', []); type.disabled = true;
-        if (year.value === '-1') return;
-        try {
-          const json = await postJSON('/findcar/requestsizes/', { id: model.value, year: year.value });
-          fill(type, 'Выберите модификацию', (json && json.data) || []);
-        } catch (_) { type.disabled = true; }
-      });
-    }
+        const start = Number(choice.year_start) || now - 30;
+        for (let y = Number(choice.year_end) || now; y >= start; y--) years.push({ id: y, name: String(y) });
+      }
+      yearPicker.reset(years);
+    });
+    const brandPicker = picker(brand, async choice => {
+      const request = ++modelRequest;
+      ++typeRequest;
+      typePicker.reset();
+      yearPicker.reset();
+      modelPicker.reset([], choice ? 'Ищем модели…' : undefined);
+      if (!choice) return;
+      try {
+        const key = encodeURIComponent(choice.id);
+        let rows;
+        if (window.GARAGE_LOCAL_CATALOG) {
+          const res = await fetch((document.documentElement.dataset.base || '') + '/assets/cars/' + key + '.json');
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          rows = await res.json();
+        } else {
+          rows = (await postJSON('/findcar/requestmodels/id/' + key)).data;
+        }
+        if (request !== modelRequest) return;
+        if (!rows?.length) throw new Error('No models');
+        modelPicker.reset(rows);
+      } catch (_) {
+        if (request !== modelRequest) return;
+        modelPicker.reset([], 'Список недоступен');
+        if (modeInput.value === '1') {
+          brand.value = choice.name;
+          setMode('text', 'Модели недоступны. Укажите автомобиль вручную.');
+        }
+      }
+    }, true);
+    brandPicker.reset(JSON.parse($('[data-brands]', form).dataset.brands));
 
     /* VIN helper */
     $$('[data-vin-help]', form).forEach((b) => b.addEventListener('click', () => {
@@ -163,9 +323,12 @@
     const validateStep = (n) => {
       if (n === 1) {
         const isSelect = !modeInput || modeInput.value === '1';
-        return isSelect
-          ? required([brand, model, year])
+        const validKm = /^\d*$/.test(km());
+        G.setError(mileage, !validKm);
+        const carOK = isSelect
+          ? [brandPicker, modelPicker, yearPicker].map(p => p.valid()).every(Boolean)
           : required([$('#text_car_brand', form), $('#text_car_model', form), $('#text_car_year', form), $('#text_car_type', form)]);
+        return validKm && carOK;
       }
       if (n === 2) {
         const first = $('.part input[type=text]', form);
@@ -184,7 +347,12 @@
     };
 
     $$('[data-next]', form).forEach((b) => b.addEventListener('click', () => {
-      if (!validateStep(current)) { G.toast('Заполните обязательные поля', 'err'); return; }
+      if (!validateStep(current)) {
+        const invalid = $('.is-error input:not([type=hidden])', panels[current - 1]);
+        if (invalid) invalid.focus();
+        G.toast(invalid === mileage ? 'Проверьте пробег' : 'Заполните обязательные поля', 'err');
+        return;
+      }
       show(Math.min(3, current + 1));
     }));
     $$('[data-prev]', form).forEach((b) => b.addEventListener('click', () => show(Math.max(1, current - 1))));
@@ -192,6 +360,10 @@
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (current < 3) {
+        $('[data-next]', panels[current - 1]).click();
+        return;
+      }
       if (!validateStep(3)) { G.toast('Заполните обязательные поля', 'err'); return; }
       const btn = $('[type=submit]', form);
       btn.disabled = true; btn.classList.add('is-loading');

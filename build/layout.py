@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """Page shell and shared blocks: head, header, footer, modals, request form, reviews, CTA."""
+import json
+
 from . import data as D
 from . import fonar, knizhka, neon, otkryto, shtorka, vremya
 from .icons import icon, sprite, icon_for_href
@@ -322,6 +324,13 @@ def green_note():
 
 
 def review_card(r):
+    if "summary" in r:
+        date = r["date"]
+        return f"""<article class="review review--summary">
+  <header class="review__meta"><b>{esc(r['subject'])}</b><time datetime="{date}">{'.'.join(reversed(date.split('-')))}</time></header>
+  <p class="review__text">{esc(r['summary'])}</p>
+  <div class="review__who"><div><b>{esc(r['name'])}</b><a href="{D.YANDEX_REVIEWS}" target="_blank" rel="noopener nofollow">Кратко по отзыву на Яндекс Картах</a></div></div>
+</article>"""
     photo = f'<img class="avatar" src="{D.img(r["photo"])}" alt="" loading="lazy" width="56" height="56">' if r.get("photo") else '<span class="avatar"></span>'
     link = ""
     src_icon = ""
@@ -338,14 +347,13 @@ def review_card(r):
 
 
 def reviews_section(compact=False, paper=True):
-    cards = "".join(review_card(r) for r in D.SITE["reviews"])
+    cards = "".join(review_card(r) for r in D.REVIEWS)
     theme = " theme-paper section--paper" if paper else ""
-    n = len(D.SITE["reviews"])
     return f"""<section class="section{theme}" id="reviews" aria-labelledby="reviews-title">
   <div class="wrap">
     <div class="sec-head reveal">
       <div><p class="eyebrow">// Отзывы клиентов</p><h2 class="h2 sec-head__title" id="reviews-title">Что говорят<br>наши клиенты</h2></div>
-      <div class="row between" style="--gap:1rem"><p class="sec-head__aside">{n} реальных отзывов из ВКонтакте, Instagram и Facebook. Ещё больше — на нашей странице <a class="accent" href="{D.VK_URL}" target="_blank" rel="noopener">ВКонтакте</a>.</p>
+      <div class="row between" style="--gap:1rem"><p class="sec-head__aside">Отзывы из соцсетей и Яндекс Карт. <a class="accent" href="/otzyvy.html">Все отзывы</a></p>
       {slider_nav("reviews-track", "отзывы")}</div>
     </div>
     <div class="slider reveal" data-slider>
@@ -356,8 +364,24 @@ def reviews_section(compact=False, paper=True):
 
 
 # ---------- request form ----------
+def _car_field(key, label, placeholder, error):
+    fid = f"tecdoc_car_{key}"
+    required = key != "type"
+    mark = ' <span class="req">*</span>' if required else ''
+    disabled = '' if key == 'brand' else ' disabled'
+    return f"""<div class="field">
+              <label class="field__label" for="{fid}">{label}{mark}</label>
+              <div class="car-picker">
+                <input type="text" class="input" id="{fid}" placeholder="{placeholder}" role="combobox" aria-required="{str(required).lower()}" aria-expanded="false" aria-autocomplete="list" aria-controls="{fid}_list" aria-describedby="{fid}_error" autocomplete="off" autocorrect="off" spellcheck="false"{disabled}>
+                <input type="hidden" name="request_part[{fid}]" value="-1">
+                <div class="car-options" role="listbox" aria-label="{label}" id="{fid}_list" hidden></div>
+              </div>
+              <span class="field__error" id="{fid}_error">{error}</span>
+            </div>"""
+
+
 def request_section(title="Оставить запрос", section_id="request", paper=False):
-    brands = "".join(f'<option value="{b["id"]}">{esc(b["name"])}</option>' for b in D.SITE["brand_options"])
+    brands = esc(json.dumps(D.SITE["brand_options"], ensure_ascii=False, separators=(",", ":")))
     steps = "".join(f'<div class="step{" is-active" if i == 1 else ""}" data-step="{i}"><span class="step__n">{i}</span><span>{n}</span></div>'
                     for i, n in [(1, "Выбор автомобиля"), (2, "Ввод запроса"), (3, "Контактная информация")])
     theme = " theme-paper section--paper" if paper else ""
@@ -376,14 +400,14 @@ def request_section(title="Оставить запрос", section_id="request",
       <div class="steps" role="list">{steps}</div>
 
       <div class="rq__panel is-active" data-panel="1">
-        <div class="rq__title"><span>Ваш автомобиль</span><button class="rq__switch" type="button" data-mode-toggle>Не нашли свой автомобиль?</button></div>
+        <div class="rq__title"><span>Ваш автомобиль</span><button class="rq__switch" type="button" data-mode-toggle>Указать вручную</button></div>
         {knizhka.fill_button()}
         <div data-mode="select">
-          <div class="form-grid form-grid--2">
-            <div class="field"><label class="field__label" for="tecdoc_car_brand">Марка автомобиля <span class="req">*</span></label><select class="select" id="tecdoc_car_brand" name="request_part[tecdoc_car_brand]"><option value="-1">Выберите марку</option>{brands}</select><span class="field__error">Укажите марку автомобиля</span></div>
-            <div class="field"><label class="field__label" for="tecdoc_car_model">Модель <span class="req">*</span></label><select class="select" id="tecdoc_car_model" name="request_part[tecdoc_car_model]" disabled><option value="-1">Выберите модель</option></select><span class="field__error">Укажите модель автомобиля</span></div>
-            <div class="field"><label class="field__label" for="tecdoc_car_year">Год выпуска <span class="req">*</span></label><select class="select" id="tecdoc_car_year" name="request_part[tecdoc_car_year]" disabled><option value="-1">Выберите год</option></select><span class="field__error">Укажите год выпуска</span></div>
-            <div class="field"><label class="field__label" for="tecdoc_car_type">Модификация</label><select class="select" id="tecdoc_car_type" name="request_part[tecdoc_car_type]" disabled><option value="-1">Выберите модификацию</option></select><span class="field__error">Укажите модификацию автомобиля</span></div>
+          <div class="form-grid form-grid--2" data-brands="{brands}">
+            {_car_field("brand", "Марка автомобиля", "Введите марку", "Выберите марку из подсказок")}
+            {_car_field("model", "Модель", "Введите модель", "Выберите модель из подсказок")}
+            {_car_field("year", "Год выпуска", "Введите год", "Выберите год выпуска")}
+            {_car_field("type", "Модификация", "Введите модификацию", "Укажите модификацию")}
           </div>
         </div>
         <div data-mode="text" hidden>
@@ -394,8 +418,12 @@ def request_section(title="Оставить запрос", section_id="request",
             <div class="field"><label class="field__label" for="text_car_type">Объём двигателя <span class="req">*</span></label><input class="input" id="text_car_type" name="request_part[text_car_type]" type="text" placeholder="Введите объём двигателя"><span class="field__error">Укажите объём двигателя автомобиля</span></div>
           </div>
         </div>
-        <div class="form-grid" style="margin-top:1.1rem">
-          <div class="field"><label class="field__label" for="car_vin">VIN-код</label><input class="input" id="car_vin" name="request_part[car_vin]" type="text" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="17" placeholder="Например: 2C4GJ453XYR693697" autocapitalize="characters"><span class="field__hint">17 символов с таблички в проёме двери или в СТС. <button class="btn btn--text" type="button" data-vin-help style="font-size:.8rem">Я не знаю, что такое VIN-код</button></span>
+        <div class="form-grid form-grid--2 car-details" style="margin-top:1.1rem">
+          <div class="field"><label class="field__label" for="car_mileage">Пробег, км <span class="field__hint">необязательно</span></label>
+            <input class="input" id="car_mileage" type="text" inputmode="numeric" autocomplete="off" placeholder="Например, 85 000" aria-describedby="mileage_error">
+            <span class="field__error" id="mileage_error">Введите целое число километров</span>
+          </div>
+          <div class="field"><label class="field__label" for="car_vin">VIN-код</label><input class="input" id="car_vin" name="request_part[car_vin]" type="text" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="17" placeholder="2C4GJ453XYR693697" autocapitalize="characters"><span class="field__hint">17 символов с таблички в проёме двери или в СТС. <button class="btn btn--text" type="button" data-vin-help style="font-size:.8rem">Я не знаю, что такое VIN-код</button></span>
           <p class="form-note" data-vin-help-text hidden>VIN — идентификационный номер автомобиля из 17 знаков. Если укажете его, номер придёт менеджеру вместе с заявкой. Найти VIN можно в СТС, ПТС или на табличке автомобиля. Если VIN под рукой нет — пропустите это поле.</p></div>
         </div>
         <div class="rq__actions"><button class="btn btn--primary" type="button" data-next>Вперёд {icon('arrow')}</button></div>

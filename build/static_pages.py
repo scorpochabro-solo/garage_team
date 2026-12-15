@@ -306,19 +306,20 @@ def render_soglashenie():
 
 
 def render_otzyvy():
-    cards = "".join(review_card(r) for r in D.SITE["reviews"])
-    hero = page_hero("Отзывы клиентов", [("Главная", "/"), ("Отзывы", None)], eyebrow="Отзывы", aside=f'<a class="btn btn--primary" href="{D.VK_URL}" target="_blank" rel="noopener">{icon("vk")} Написать отзыв</a>', mark_icon="star",
-                     lead="Реальные отзывы из ВКонтакте, Instagram и Facebook. Напишите о своём опыте — мы читаем каждый.")
-    body = f"""{hero}
+    cards = "".join(review_card(r) for r in D.REVIEWS)
+    hero = page_hero("Отзывы клиентов", [("Главная", "/"), ("Отзывы", None)], eyebrow="Отзывы",
+                     aside='<a class="btn btn--primary" href="/otzyv/">Написать отзыв</a>', mark_icon="star",
+                     lead="Отзывы из ВКонтакте, Instagram, Facebook и Яндекс Карт.")
+    body = hero + f"""
 <section class="section section--tight"><div class="wrap reveal"><div class="reviews-grid">{cards}</div></div></section>
-{request_section("Оставить запрос")}"""
+"""
     title, desc = D.page_meta("otzyvy", "Отзывы клиентов | Автосервис Гараж, Нижний Новгород", "Отзывы клиентов автосервиса Гараж в Нижнем Новгороде.")
     return document(title, desc, "/otzyvy.html", body, body_class="page-reviews")
 
 
 def render_review_invite():
     maps = (
-        ("Яндекс Карты", "https://yandex.ru/maps/org/garage_team/1717867618/reviews/"),
+        ("Яндекс Карты", D.YANDEX_REVIEWS),
         ("2ГИС", "https://2gis.ru/n_novgorod/firm/70000001025313502/tab/reviews"),
         ("Google Карты", "https://www.google.com/maps/place/Garage+Team/@56.32873,44.02752,17z/data=!4m6!3m5!1s0x4151d442da47c763:0x80046154e3b82616!8m2!3d56.3293555!4d44.0261372!16s%2Fg%2F11fxd_sl96?hl=ru"),
     )

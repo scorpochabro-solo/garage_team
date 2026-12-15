@@ -1,9 +1,4 @@
-/* ============================================================
-   «Арки» (build/arki.py, arki.css): the arched windows of «Как у нас»
-   stay dark until the row comes into view, then light up one after another;
-   in the strip (phones, tablets) the window at the start of the strip is lit and the light follows the swipe.
-   No animation loop: class changes only, the transitions are opacity/transform in CSS.
-   ============================================================ */
+/* Reveal the workshop photos together with their captions. */
 (() => {
   'use strict';
   const G = window.G || {};
@@ -30,18 +25,4 @@
     }, { threshold: 0.3 });
     wake.observe(row);
   }
-
-  /* ---------- strip: the window crossing the band 15–55% from the left edge of the strip is lit ---------- */
-  const strip = matchMedia('(max-width: 999px)');
-  let lit = null;
-  const sync = () => {
-    if (lit) { lit.disconnect(); lit = null; }
-    arches.forEach((a) => a.classList.remove('is-lit'));
-    if (!strip.matches) return;
-    lit = new IntersectionObserver((entries) => entries.forEach((en) => en.target.closest('.arch').classList.toggle('is-lit', en.isIntersecting)),
-      { root: row, rootMargin: '0px -45% 0px -15%', threshold: 0 });
-    arches.forEach((a) => lit.observe(a.querySelector('.arch__win')));
-  };
-  sync();
-  if (strip.addEventListener) strip.addEventListener('change', sync); else strip.addListener(sync);
 })();

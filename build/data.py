@@ -13,6 +13,8 @@ SRC = ROOT / "src"
 DIST = ROOT / "dist"
 
 SITE = json.loads((DATA / "site.json").read_text(encoding="utf-8"))
+REVIEWS = SITE["reviews"] + json.loads((DATA / "reviews.json").read_text(encoding="utf-8"))
+YANDEX_REVIEWS = "https://yandex.ru/maps/org/garage_team/1717867618/reviews/"
 # titles of the pages that are not services: keys of site.json → pages plus the pages whose text lives in the code
 PAGE_SEO = load_page_seo(DATA / "page_seo.json", set(SITE["pages"]) | {"home", "services", "registration", "otzyvy", "slovar", "moya_mashina"})
 _SERVICES = json.loads((DATA / "services.json").read_text(encoding="utf-8"))

@@ -1,3 +1,32 @@
+/* The workshop uses Moscow time. Show the checklist in September–November. */
+(() => {
+  const panel = document.getElementById('zima');
+  if (!panel) return;
+  const tab = document.getElementById('tab-zima');
+  const month = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Moscow', month: 'numeric' });
+  let timer;
+  function refresh() {
+    clearTimeout(timer);
+    const now = new Date();
+    const m = Number(month.format(now));
+    const visible = m >= 9 && m < 12;
+    if (tab) {
+      // The tools tabs own the panel's hidden state once initialized.
+      if (tab.hidden === visible) {
+        tab.hidden = !visible;
+        tab.dispatchEvent(new Event('seasonchange'));
+      }
+    } else {
+      panel.hidden = !visible;
+    }
+    const msDay = 86400000;
+    timer = setTimeout(refresh, msDay - (now.getTime() + 3 * 3600000) % msDay);
+  }
+  refresh();
+  window.addEventListener('pageshow', refresh);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+})();
+
 /* ============================================================
    winter checklist on the home page (#zima, build/zima.py):
    ticks → instrument gauge, unticked items → message for the call modal or the request form.

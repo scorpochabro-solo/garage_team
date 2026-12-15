@@ -111,6 +111,11 @@ async function home(page, phone) {
   line(res.shown && res.links.length > 0 && !res.links.some((h) => /udalen/.test(h)), '«Что стучит?»: causes with service links', `${res.links.length} links`);
 
   // «Готова ли машина к зиме?»: two ticks move the dial (the ticks are real checkboxes)
+  // Exercise the real autumn state even if the check is run in another month.
+  await page.clock.setFixedTime(new Date('2026-10-12T08:00:00Z'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const winterTab = page.locator('#tab-zima');
+  if (await winterTab.count()) await winterTab.click();
   await show(page, '#zima', 1500);
   await page.evaluate(() => localStorage.removeItem('garage.zima.v1'));
   const boxes = page.locator('#zima .zima-item:not([hidden]) .zima-item__input');
@@ -121,6 +126,11 @@ async function home(page, phone) {
   const miniPct = await page.$eval('#zima [data-zima-mini]', (e) => e.textContent);
   line(count === '2' || miniPct === '20', '«Зима»: ticks move the dial', `count ${count}, mini ${miniPct}%`);
   await page.locator('#zima [data-zima-reset]').click();
+  await page.clock.setFixedTime(new Date('2026-11-30T21:00:00Z'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  line(await page.locator('#zima').isHidden() && !await winterTab.isVisible(), '«Зима»: hidden from 1 December MSK');
+  await page.clock.setFixedTime(new Date());
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
   // «Ворота» + «Открыто сейчас»: the live status under the address, the remote opens the gate
   await show(page, '#contacts', 1200);

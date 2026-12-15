@@ -3,6 +3,7 @@
 """
 Static site generator for the garage.team redesign.
     python3 build.py                       # build ./dist for the site root (garage.team)
+    python3 build.py --car-catalog DIR     # local preview with emulator vehicle tables (*.tsv.gz)
     python3 build.py --base /garage_team   # build ./dist for a sub-path (GitHub Pages project site)
     python3 build.py --out docs            # build into another folder
     python3 build.py --verbose             # log every image
@@ -103,6 +104,11 @@ def main(verbose=False):
     (DIST / "assets" / "css").mkdir(parents=True)
     (DIST / "assets" / "css" / "site.css").write_text(css, encoding="utf-8")
     js = D.rebase("\n".join((SRC / "assets" / "js" / n).read_text(encoding="utf-8") for n in JS_ORDER))
+    catalog = _arg("--car-catalog", "")
+    if catalog:
+        from build.car_catalog import export_catalog
+        export_catalog(catalog, DIST / "assets" / "cars", D.SITE["brand_options"])
+        js = "window.GARAGE_LOCAL_CATALOG = true;\n" + js
     (DIST / "assets" / "js").mkdir(parents=True)
     (DIST / "assets" / "js" / "site.js").write_text(js, encoding="utf-8")
     D.ASSET_VERSION.update(css=hashlib.sha1(css.encode("utf-8")).hexdigest()[:10],

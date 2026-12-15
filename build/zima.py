@@ -5,7 +5,7 @@ Ten items, each a real checkbox with a line icon, a short name, one «why» sent
 page. The ticks drive an instrument-style gauge (src/assets/js/zima.js); the unticked items become the message of the
 call-back modal or the text of the request form. The tenth item depends on the engine: spark plugs for petrol,
 glow plugs and the fuel filter for diesel (a switch in the gauge card), so the count stays 10 either way.
-Seasonal: to take the section off the home page, remove zima_section() from render_home() in build/home.py.
+Visibility follows September–November in Moscow time (zima.js).
 """
 import json
 import math
@@ -150,7 +150,7 @@ def zima_section():
         for v, t in ENGINES)
     cells = "<i></i>" * SEGMENTS
     preset = esc(json.dumps({"message": "Подготовка к зиме"}, ensure_ascii=False))
-    return f"""<section class="section section--black zima-sec" id="zima" aria-labelledby="zima-title">
+    return f"""<section class="section section--black zima-sec" id="zima" hidden aria-labelledby="zima-title">
   <div class="wrap">
     <div class="sec-head reveal">
       <div><p class="eyebrow">// Сезонный чек-лист</p><h2 class="h2 sec-head__title" id="zima-title">Готова ли машина<br>к зиме?</h2></div>

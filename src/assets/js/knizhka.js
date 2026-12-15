@@ -319,10 +319,10 @@
   const fillRequest = (btn, car) => {
     const form = btn.closest('form');
     if (!form) return;
-    // form.js keeps the mode in a hidden field: '1' lists to choose from, '0' the car typed in; its toggle switches it
+    // form.js keeps the mode in a hidden field: '1' lists to choose from, '2' the car typed in; its toggle switches it
     const mode = form.querySelector('input[name="request_part[select_car_type]"]');
     const toggle = form.querySelector('[data-mode-toggle]');
-    if (mode && mode.value !== '0' && toggle) toggle.click();
+    if (mode && mode.value !== '2' && toggle) toggle.click();
     const fields = [['#text_car_brand', car.brand], ['#text_car_model', car.model], ['#text_car_year', car.year ? String(car.year) : ''],
       ['#text_car_type', car.engine ? engineText(car.engine) : ''], ['#car_vin', car.vin]];
     fields.forEach(([sel, value]) => {
