@@ -15,7 +15,8 @@ window.GARAGE_LOCAL_CATALOG = true;
   const header = $('[data-header]');
   const onScroll = () => { if (header) header.classList.toggle('is-scrolled', window.scrollY > 24); };
   addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
+  // Initial layout and restored scroll position are ready on pageshow, including back/forward.
+  addEventListener('pageshow', onScroll);
 
   /* ---------- mobile menu ---------- */
   const burger = $('.burger');
@@ -62,11 +63,22 @@ window.GARAGE_LOCAL_CATALOG = true;
       revealEls.forEach((el) => el.classList.add('is-in'));
     } else {
       const io = new IntersectionObserver((entries) => {
-        entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); } });
-      }, { rootMargin: '0px 0px -4% 0px', threshold: 0 });
-      revealEls.forEach((el) => io.observe(el));
-      // safety net: anything already on screen (or above it) becomes visible even if the observer never fires
-      const sweep = () => revealEls.forEach((el) => { if (!el.classList.contains('is-in') && el.getBoundingClientRect().top < innerHeight + 120) el.classList.add('is-in'); });
+        // Use the observer's layout snapshot. An initial synchronous read forces the entire
+        // service page to be laid out while the rest of the form code is still starting up.
+        for (const en of entries) {
+          if (en.isIntersecting || en.boundingClientRect.top <= innerHeight) {
+            en.target.classList.add('is-in');
+            io.unobserve(en.target);
+          } else {
+            en.target.classList.add('is-waiting');
+          }
+        }
+      }, { rootMargin: '0px 0px 80px 0px', threshold: 0 });
+      revealEls.forEach(el => io.observe(el));
+      // If the visitor arrived at an anchor, unhide its surroundings even after a late reflow.
+      const sweep = () => revealEls
+        .filter(el => !el.classList.contains('is-in') && el.getBoundingClientRect().top < innerHeight + 120)
+        .forEach(el => el.classList.add('is-in'));
       setTimeout(sweep, 1200);
       addEventListener('load', () => setTimeout(sweep, 300));
     }
@@ -176,16 +188,32 @@ window.GARAGE_LOCAL_CATALOG = true;
   G.validPhone = (v) => String(v).replace(/\D/g, '').length === 11;
   G.maskPhone = (input) => {
     input.setAttribute('inputmode', 'tel');
-    input.addEventListener('input', () => { input.value = G.formatPhone(input.value); });
+    input.addEventListener('input', (event) => {
+      // Paste/autofill may insert a complete number after the prefix added by focus.
+      const added = (event.data || '').replace(/\D/g, '');
+      const digits = input.value.replace(/\D/g, '');
+      const pasted = /^[78]\d{10}$/.test(added);
+      const duplicatePrefix = !added && /^7[78]\d{10}$/.test(digits);
+      input.value = G.formatPhone(pasted ? added : duplicatePrefix ? digits.slice(1) : digits);
+    });
     input.addEventListener('focus', () => { if (!input.value) input.value = '+7 ('; });
     input.addEventListener('blur', () => { if (input.value === '+7 (' || input.value === '+7') input.value = ''; });
   };
   $$('input[data-phone]').forEach(G.maskPhone);
 
   /* ---------- field validation helpers ---------- */
+  let errorCount = 0;
   G.setError = (input, on) => {
     const field = input.closest('.field');
     if (field) field.classList.toggle('is-error', !!on);
+    const error = field?.querySelector('.field__error');
+    if (error) {
+      if (!error.id) error.id = 'field-error-' + (++errorCount);
+      const ids = new Set((input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+      if (on) ids.add(error.id); else ids.delete(error.id);
+      if (ids.size) input.setAttribute('aria-describedby', [...ids].join(' '));
+      else input.removeAttribute('aria-describedby');
+    }
     input.setAttribute('aria-invalid', on ? 'true' : 'false');
   };
   G.clearErrorsOnInput = (root) => {
@@ -200,14 +228,18 @@ window.GARAGE_LOCAL_CATALOG = true;
     const body = new FormData(form);
     const action = form.getAttribute('action') || location.pathname;
     const res = await fetch(action, { method: 'POST', body, headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }, credentials: 'same-origin' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok || res.redirected) throw new Error('HTTP ' + res.status);
     const ct = res.headers.get('content-type') || '';
     if (ct.includes('json')) {
       const data = await res.json();
       if (!data || typeof data !== 'object') throw new Error('invalid_response');
-      if (data && (data.error || data.success === false)) throw new Error(data.error || 'server');
       const created = data.data || data;
-      if (data.success !== true && !(created && (typeof created.id === 'string' || typeof created.id === 'number'))) throw new Error('invalid_response');
+      const hasId = (typeof created.id === 'string' && created.id.trim() !== '') ||
+        (typeof created.id === 'number' && created.id > 0);
+      if (data.error || created.error || data.success === false || created.success === false ||
+          data.ok === false || created.ok === false || (data.success !== true && !hasId)) {
+        throw new Error('invalid_response');
+      }
       return data;
     }
     throw new Error('invalid_response');
@@ -215,6 +247,121 @@ window.GARAGE_LOCAL_CATALOG = true;
 
   /* ---------- copyright year ---------- */
   $$('[data-year]').forEach((el) => { el.textContent = String(new Date().getFullYear()); });
+})();
+
+/* Optional first-party events. No network, identifiers, full URLs, visitor input or replay.
+   The collector, if ever enabled, must subscribe to the fixed gt:metric payload only. */
+(() => {
+  'use strict';
+  const panel = document.querySelector('[data-metrics]');
+  if (!panel) return;
+  const status = panel.querySelector('[role=status]');
+  const allow = panel.querySelector('[data-allow]');
+  const decline = panel.querySelector('[data-decline]');
+  const G = window.G;
+  const key = 'garage.metrics.v1';
+  const blocked = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === '1';
+  const aliases = new Map([
+    ['google','google'], ['yandex','yandex'], ['ya','yandex'], ['yandex_maps','yandex_maps'],
+    ['google_maps','google_maps'], ['2gis','2gis'], ['vk','vk'], ['vkontakte','vk'],
+    ['chatgpt.com','chatgpt'], ['chatgpt','chatgpt'], ['perplexity','perplexity'],
+    ['gemini','gemini'], ['bing','bing'], ['alice','alice'], ['claude','claude']
+  ]);
+  const sites = new Map([
+    ['maps.google.com','google_maps'], ['maps.yandex.ru','yandex_maps'], ['2gis.ru','2gis'],
+    ['alice.yandex.ru','alice'], ['yandex.ru','yandex'], ['ya.ru','yandex'], ['yandex.com','yandex'],
+    ['gemini.google.com','gemini'], ['google.com','google'], ['google.ru','google'],
+    ['vk.com','vk'], ['vk.ru','vk'], ['chatgpt.com','chatgpt'], ['perplexity.ai','perplexity'],
+    ['claude.ai','claude'], ['bing.com','bing']
+  ]);
+  const sources = new Set([...sites.values(), 'unknown']);
+  const names = new Set(['page_view','request_click','callback_click','service_click','plan_choice',
+    'phone_click','email_click','vk_click','route_click','phone_copy','address_copy','vcard_click',
+    'request_start','callback_start','request_accepted','callback_accepted']);
+  const validPath = p => typeof p === 'string' && /^\/(?:[a-z0-9_-]+\/)*(?:[a-z0-9_-]+\.html)?$/.test(p);
+  // This value is fixed by the generator. Neither location.pathname nor an arbitrary referrer is emitted.
+  const path = panel.dataset.metrics;
+  if (!validPath(path)) return;
+  const source = () => {
+    const tag = new URLSearchParams(location.search).get('utm_source');
+    if (tag) return aliases.get(tag.toLowerCase()) || 'unknown';
+    try {
+      const url = new URL(document.referrer);
+      if (url.origin === location.origin) return 'internal';
+      for (const [site, category] of sites) {
+        if (url.hostname === site || url.hostname.endsWith('.' + site)) return category;
+      }
+    } catch (_) { /* Missing referrers do not prove direct traffic. */ }
+    return 'unknown';
+  };
+  let session = null;
+  let started = new WeakSet();
+  const read = () => {
+    try {
+      const s = JSON.parse(sessionStorage.getItem(key));
+      if (s && s.allowed === true && sources.has(s.first) && sources.has(s.last)) return s;
+    } catch (_) { /* No persistent choice in this tab. */ }
+    return null;
+  };
+  const emit = name => {
+    if (!session || blocked() || !names.has(name)) return;
+    const detail = Object.freeze({event:name, first_source:session.first, source:session.last, page:path});
+    window.dispatchEvent(new CustomEvent('gt:metric', {detail}));
+  };
+  G.metric = emit;
+  const configure = (yes, saved = null) => {
+    session = null;
+    started = new WeakSet();
+    if (yes && !blocked()) {
+      const origin = source();
+      const last = origin === 'internal' ? (saved?.last || 'unknown') : origin;
+      session = {allowed:true, first:saved?.first || last, last};
+    }
+    let message = session ? 'Статистика включена в этой вкладке.' : 'Статистика выключена.';
+    try {
+      if (session) sessionStorage.setItem(key, JSON.stringify(session));
+      else if (sessionStorage.getItem(key)) sessionStorage.removeItem(key);
+    } catch (_) {
+      if (session) message = 'Статистика включена до перехода на другую страницу.';
+    }
+    allow.disabled = blocked() || !!session;
+    status.textContent = blocked() ? 'Статистика выключена по настройкам браузера.' : message;
+    if (session) emit('page_view');
+  };
+  panel.hidden = false;
+  const initial = blocked() ? null : read();
+  configure(!!initial, initial);
+  allow.addEventListener('click', e => { if (e.isTrusted) configure(true); });
+  decline.addEventListener('click', () => configure(false));
+  addEventListener('pageshow', event => {
+    if (event.persisted) {
+      const saved = read();
+      configure(!!saved, saved);
+    }
+  });
+  const start = event => {
+    if (!session || !event.isTrusted) return;
+    const form = event.target.closest('form[data-rq], #modal-call form');
+    if (!form || started.has(form)) return;
+    started.add(form);
+    emit(form.matches('[data-rq]') ? 'request_start' : 'callback_start');
+  };
+  document.addEventListener('input', start, true);
+  document.addEventListener('change', start, true);
+  document.addEventListener('click', event => {
+    if (!session || !event.isTrusted) return;
+    const a = event.target.closest('a,button');
+    if (!a) return;
+    if (a.matches('[href^="tel:"]')) emit('phone_click');
+    else if (a.matches('[href^="mailto:"]')) emit('email_click');
+    else if (a.matches('[href^="https://vk.com/"]')) emit('vk_click');
+    else if (a.matches('.oc-go__btn--main,.map__label')) emit('route_click');
+    else if (a.matches('[data-modal="call"]')) emit('callback_click');
+    else if (a.matches('[href="#request"],[href$="/call/request/"]')) emit('request_click');
+    else if (a.matches('[href*="/services/"]')) emit('service_click');
+    else if (a.matches('.service-plan__choice')) emit('plan_choice');
+    else if (a.matches('[data-oc-vcard]')) emit('vcard_click');
+  }, true);
 })();
 
 /* ============================================================
@@ -441,26 +588,27 @@ window.GARAGE_LOCAL_CATALOG = true;
     const w = readout.offsetWidth;
     if (!w || (w === readoutW && !force)) return;
     readoutW = w;
-    const probe = readout.cloneNode(false);
-    probe.removeAttribute('data-readout');
-    probe.removeAttribute('aria-live');
+    // One grid track takes the tallest card in a single layout. The measurement copies have
+    // neither the previous height, the decorative photograph nor interactive handlers.
+    const probe = document.createElement('div');
     probe.setAttribute('aria-hidden', 'true');
-    probe.style.cssText = `position:absolute;left:0;top:0;width:${w}px;height:auto;visibility:hidden;pointer-events:none`;
-    readout.parentNode.appendChild(probe);
-    let max = 0;
+    probe.inert = true;
+    probe.style.cssText = `position:absolute;left:0;top:0;width:${w}px;display:grid;grid-template-columns:100%;visibility:hidden;pointer-events:none`;
     [hintHTML, roamHTML, ...Object.values(data).map(readoutHTML)].forEach((html) => {
-      probe.innerHTML = html;
-      max = Math.max(max, probe.offsetHeight);
+      const sample = document.createElement('div');
+      sample.className = 'svc-readout';
+      sample.style.cssText = 'grid-area:1/1;align-self:start;height:auto';
+      sample.innerHTML = html;
+      probe.appendChild(sample);
     });
+    readout.parentNode.appendChild(probe);
+    const max = probe.offsetHeight;
     probe.remove();
-    readout.style.setProperty('--readout-h', `${Math.ceil(max)}px`);
+    readout.style.setProperty('--readout-h', `${max}px`);
   }
-  lockReadout(true);
-  if (document.fonts) {
-    // web fonts change line wrapping: measure again once they are in
-    document.fonts.ready.then(() => lockReadout(true));
-    document.fonts.addEventListener('loadingdone', () => lockReadout(true));
-  }
+  // The initial ResizeObserver delivery below handles an already loaded font set.
+  if (!('ResizeObserver' in window)) lockReadout(true);
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => lockReadout(true));
 
   function updateReadout(key, roam) {
     if (!readout) return;
@@ -815,13 +963,18 @@ window.GARAGE_LOCAL_CATALOG = true;
     if (prev) prev.addEventListener('click', () => go(-1));
     if (next) next.addEventListener('click', () => go(1));
     const update = () => {
-      const noScroll = maxLeft() <= EDGE;
-      if (prev) prev.disabled = noScroll || track.scrollLeft <= EDGE;
-      if (next) next.disabled = noScroll || track.scrollLeft >= maxLeft() - EDGE;
+      const end = maxLeft();
+      const left = track.scrollLeft;
+      if (prev) prev.disabled = end <= EDGE || left <= EDGE;
+      if (next) next.disabled = end <= EDGE || left >= end - EDGE;
     };
     track.addEventListener('scroll', update, { passive: true });
-    if ('ResizeObserver' in window) new ResizeObserver(update).observe(track); else addEventListener('resize', update, { passive: true });
-    update();
+    // ResizeObserver also delivers the initial dimensions, after layout.
+    if ('ResizeObserver' in window) new ResizeObserver(update).observe(track);
+    else {
+      addEventListener('resize', update, { passive: true });
+      update();
+    }
 
     let down = false, startX = 0, startLeft = 0, moved = false;
     track.addEventListener('pointerdown', (e) => {
@@ -1038,6 +1191,45 @@ window.GARAGE_LOCAL_CATALOG = true;
     return res.json();
   };
 
+  // Update only the line added by the helper. Notes and the preferred time belong to the visitor.
+  function servicePlan(form, task) {
+    const plan = $('[data-plan]');
+    const topic = $('[data-rq-topic]', form);
+    if (!topic) return;
+    const service = task.defaultValue;
+    let selected = '';
+    const choices = plan ? $$('.service-plan__choice', plan) : [];
+    const info = plan && $('[data-plan-info]', plan);
+    const prompt = info?.textContent;
+    const refresh = () => {
+      const lines = task.value.split('\n');
+      if (!lines.includes(selected)) selected = '';
+      for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.textContent === selected));
+      if (info) info.textContent = selected ? 'Добавлено в заявку. На втором шаге текст можно изменить.' : prompt;
+      topic.textContent = [service, selected].filter(v => v && lines.includes(v)).join(' · ');
+      topic.hidden = !topic.textContent;
+      // A call request is separate. Never copy a private note, mileage or VIN to it.
+      $$('[data-modal="call"]').forEach(button => {
+        button.dataset.preset = JSON.stringify({message: [service, selected].filter(Boolean).join('\n')});
+      });
+    };
+    for (const choice of choices) choice.addEventListener('click', () => {
+      if (form.getAttribute('aria-busy') === 'true') return;
+      const lines = task.value ? task.value.split('\n') : [];
+      const index = selected ? lines.indexOf(selected) : -1;
+      if (index >= 0) lines.splice(index, 1);
+      const next = choice.textContent;
+      selected = next === selected ? '' : next;
+      if (selected && !lines.includes(selected)) lines.push(selected);
+      task.value = lines.join('\n');
+      task.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // Reserve the controls' space before the bundle loads. The no-script version uses the phone.
+    for (const choice of choices) choice.disabled = false;
+    task.addEventListener('input', refresh);
+    refresh();
+  }
+
   /* ---------- request form ---------- */
   $$('[data-rq]').forEach((form) => {
     const steps = $$('.step', form);
@@ -1051,22 +1243,39 @@ window.GARAGE_LOCAL_CATALOG = true;
     const type = $('#tecdoc_car_type', form);
     const alertBox = $('[data-alert]', form);
     const success = $('[data-success]', form);
+    const task = $('#request_what', form);
+    const topic = $('[data-rq-topic]', form);
     let current = 1;
+    let focusTimer;
 
     G.clearErrorsOnInput(form);
+    servicePlan(form, task);
 
-    const show = (n) => {
+    const show = (n, initial = false) => {
       current = n;
+      clearTimeout(focusTimer);
       panels.forEach((p) => p.classList.toggle('is-active', Number(p.dataset.panel) === n));
       steps.forEach((s) => {
         const i = Number(s.dataset.step);
+        s.disabled = i >= n;
+        if (i === n) s.setAttribute('aria-current', 'step');
+        else s.removeAttribute('aria-current');
         s.classList.toggle('is-active', i === n);
         s.classList.toggle('is-done', i < n);
       });
-      if (n > 1) form.scrollIntoView({ behavior: G.reducedMotion ? 'auto' : 'smooth', block: 'start' });
-      const first = $(`.rq__panel[data-panel="${n}"] input:not([type=hidden]):not([disabled]), .rq__panel[data-panel="${n}"] select:not([disabled])`, form);
-      // phones: no automatic focus, it would open the keyboard or a select wheel on its own (see G.openModal)
-      if (first && n > 1 && G.canHover) setTimeout(() => first.focus(), 350);
+      if (initial) return;
+      if (alertBox) alertBox.classList.remove('is-visible');
+      form.scrollIntoView({ behavior: G.reducedMotion ? 'auto' : 'smooth', block: 'start' });
+      // Keep focus on the new step without bringing up the mobile keyboard.
+      const panel = panels[n - 1];
+      const heading = $('.rq__title', panel);
+      heading.tabIndex = -1;
+      heading.focus({preventScroll:true});
+      const field = n === 2 ? task : n === 3 ? $('#contact_name', form) :
+        (selectMode.hidden ? $('#text_car_brand', form) : brand);
+      if (G.canHover) focusTimer = setTimeout(() => {
+        if (document.activeElement === heading) field.focus();
+      }, G.reducedMotion ? 0 : 350);
     };
 
     /* car selection mode toggle */
@@ -1164,7 +1373,19 @@ window.GARAGE_LOCAL_CATALOG = true;
         }
       }
     }, true);
-    brandPicker.reset(JSON.parse($('[data-brands]', form).dataset.brands));
+    const catalogue = $('[data-brands]', form);
+    if (catalogue.hasAttribute('data-crm-brands')) {
+      brandPicker.reset([], 'Загружаем марки…');
+      postJSON('/findcar/brands/').then(({data}) => {
+        if (!Array.isArray(data) || !data.length) throw new Error('Empty catalogue');
+        brandPicker.reset(data);
+      }).catch(() => {
+        brandPicker.reset(JSON.parse(catalogue.dataset.brands));
+        if (modeInput.value === '1') setMode('text', 'Справочник недоступен. Укажите автомобиль вручную.');
+      });
+    } else {
+      brandPicker.reset(JSON.parse(catalogue.dataset.brands));
+    }
 
     /* VIN helper */
     $$('[data-vin-help]', form).forEach((b) => b.addEventListener('click', () => {
@@ -1195,6 +1416,11 @@ window.GARAGE_LOCAL_CATALOG = true;
         $$('.part', partsBox).forEach((row, i) => {
           const n = i + 1;
           row.querySelector('label').textContent = `Запчасть №${n}`;
+          for (const key of ['name', 'count']) {
+            const field = row.querySelector(key === 'name' ? 'input[type=text]' : 'input[type=number]');
+            field.id = 'part_' + key + '_' + n;
+            field.closest('.field').querySelector('label').htmlFor = field.id;
+          }
           row.querySelector('input[type=text]').name = `request_part[parts][${n}][name]`;
           row.querySelector('input[type=number]').name = `request_part[parts][${n}][count]`;
         });
@@ -1213,13 +1439,12 @@ window.GARAGE_LOCAL_CATALOG = true;
         return validKm && carOK;
       }
       if (n === 2) {
-        const first = $('.part input[type=text]', form);
         const filled = $$('.part input[type=text]', form).some((i) => i.value.trim());
         const comment = $('[name="request_part[what]"]', form);
         // «Когда удобно приехать?» (vremya.js) writes its line into this text: the line alone does not describe the task
         const text = comment ? (G.vremya ? G.vremya.ownText(comment) : comment.value) : '';
         const ok = filled || text.trim();
-        if (first) G.setError(first, !ok);
+        G.setError(task, !ok);
         return !!ok;
       }
       if (n === 3) {
@@ -1230,9 +1455,9 @@ window.GARAGE_LOCAL_CATALOG = true;
 
     $$('[data-next]', form).forEach((b) => b.addEventListener('click', () => {
       if (!validateStep(current)) {
-        const invalid = $('.is-error input:not([type=hidden])', panels[current - 1]);
+        const invalid = $$('[aria-invalid=true]:not([disabled]):not([type=hidden])', panels[current - 1])
+          .find(field => !field.closest('[hidden]'));
         if (invalid) invalid.focus();
-        G.toast(invalid === mileage ? 'Проверьте пробег' : 'Заполните обязательные поля', 'err');
         return;
       }
       show(Math.min(3, current + 1));
@@ -1242,29 +1467,47 @@ window.GARAGE_LOCAL_CATALOG = true;
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (form.getAttribute('aria-busy') === 'true' || success?.classList.contains('is-visible')) return;
       if (current < 3) {
         $('[data-next]', panels[current - 1]).click();
         return;
       }
-      if (!validateStep(3)) { G.toast('Заполните обязательные поля', 'err'); return; }
+      if (!validateStep(3)) {
+        $('[aria-invalid=true]', panels[2])?.focus();
+        return;
+      }
       const btn = $('[type=submit]', form);
+      if (btn.disabled || success?.classList.contains('is-visible')) return;
       btn.disabled = true; btn.classList.add('is-loading');
+      form.setAttribute('aria-busy', 'true');
+      const back = $('[data-prev]', panels[2]);
+      back.disabled = true;
+      steps.forEach(s => { s.disabled = true; });
       if (alertBox) alertBox.classList.remove('is-visible');
       try {
         await G.postForm(form);
+        G.metric?.('request_accepted');
         panels.forEach((p) => p.classList.remove('is-active'));
         $('.steps', form).hidden = true;
-        if (success) success.classList.add('is-visible');
+        if (topic) topic.hidden = true;
+        const plan = $('[data-plan]');
+        if (plan) plan.hidden = true;
+        if (success) {
+          success.classList.add('is-visible');
+          success.focus({preventScroll:true});
+        }
         form.scrollIntoView({ behavior: G.reducedMotion ? 'auto' : 'smooth', block: 'center' });
       } catch (err) {
-        if (alertBox) {
-          alertBox.textContent = 'Не удалось отправить заявку. Позвоните нам: (831) 416-16-77 — менеджер примет запрос по телефону.';
-          alertBox.classList.add('is-visible');
-        }
-        G.toast('Ошибка отправки. Позвоните: (831) 416-16-77', 'err');
-      } finally { btn.disabled = false; btn.classList.remove('is-loading'); }
+        if (alertBox) alertBox.classList.add('is-visible');
+      } finally {
+        form.removeAttribute('aria-busy');
+        back.disabled = false;
+        steps.forEach(s => { s.disabled = Number(s.dataset.step) >= current; });
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+      }
     });
-    show(1);
+    show(1, true);
   });
 
   /* ---------- simple modal forms (callback, login, lost password) ---------- */
@@ -1273,18 +1516,31 @@ window.GARAGE_LOCAL_CATALOG = true;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fields = $$('[required]', form);
-      if (!required(fields)) { G.toast('Заполните обязательные поля', 'err'); return; }
+      if (!required(fields)) {
+        fields.find(f => f.getAttribute('aria-invalid') === 'true')?.focus();
+        return;
+      }
       const btn = $('[type=submit]', form);
+      if (btn?.disabled || $('[data-success].is-visible', form)) return;
+      const alert = $('[data-alert]', form);
+      if (alert) alert.classList.remove('is-visible');
       if (btn) btn.disabled = true;
+      form.setAttribute('aria-busy', 'true');
       try {
         const data = await G.postForm(form);
+        if (form.closest('#modal-call')) G.metric?.('callback_accepted');
         const succ = $('[data-success]', form);
         if (form.dataset.redirect && data && data.redirect) { location.href = data.redirect; return; }
-        if (succ) { $$('[data-body]', form).forEach((b) => { b.hidden = true; }); succ.classList.add('is-visible'); }
+        if (succ) { $$('[data-body]', form).forEach((b) => { b.hidden = true; }); succ.classList.add('is-visible'); succ.focus(); }
         else { G.toast(form.dataset.successText || 'Отправлено', 'ok'); const dlg = form.closest('dialog'); if (dlg) G.closeModal(dlg); }
       } catch (err) {
-        G.toast(form.dataset.errorText || 'Не удалось отправить. Позвоните: (831) 416-16-77', 'err');
-      } finally { if (btn) btn.disabled = false; }
+        const message = form.dataset.errorText || 'Не удалось отправить. Позвоните: (831) 416-16-77';
+        if (alert) alert.classList.add('is-visible');
+        else G.toast(message, 'err');
+      } finally {
+        form.removeAttribute('aria-busy');
+        if (btn) btn.disabled = false;
+      }
     });
   });
 
@@ -1313,7 +1569,13 @@ window.GARAGE_LOCAL_CATALOG = true;
 
   /* dialogs: reset simple forms on close */
   $$('dialog').forEach((d) => d.addEventListener('close', () => {
-    $$('form[data-simple-form]', d).forEach((f) => { f.reset(); $$('[data-body]', f).forEach((b) => { b.hidden = false; }); const s = $('[data-success]', f); if (s) s.classList.remove('is-visible'); $$('.field', f).forEach((x) => x.classList.remove('is-error')); });
+    $$('form[data-simple-form]', d).forEach((f) => {
+      if (f.getAttribute('aria-busy') === 'true') return;
+      f.reset();
+      $$('[data-body]', f).forEach(b => { b.hidden = false; });
+      $$('[data-success], [data-alert]', f).forEach(el => el.classList.remove('is-visible'));
+      $$('[aria-invalid]', f).forEach(el => G.setError(el, false));
+    });
   }));
 })();
 
@@ -2276,9 +2538,11 @@ window.GARAGE_LOCAL_CATALOG = true;
     });
 
     markParts.forEach((btn) => btn.addEventListener('click', () => pick(btn)));
-    placeBar();
     if ('ResizeObserver' in window) new ResizeObserver(placeBar).observe(markLine);
-    else addEventListener('resize', placeBar, { passive: true });
+    else {
+      addEventListener('resize', placeBar, { passive: true });
+      placeBar();
+    }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeBar);
   };
 
@@ -2452,12 +2716,13 @@ window.GARAGE_LOCAL_CATALOG = true;
     btn.addEventListener('click', async () => {
       const text = btn.dataset.ocCopy;
       if (await copyText(text)) {
+        G.metric?.(btn.classList.contains('oc-copy-phone') ? 'phone_copy' : 'address_copy');
         btn.classList.add('is-done');
         clearTimeout(done);
         done = setTimeout(() => btn.classList.remove('is-done'), 2400);
         if (G.toast) G.toast(btn.dataset.ocToast);
       } else if (G.toast) {
-        G.toast('Не удалось скопировать. Адрес: ' + text, 'err');
+        G.toast('Не удалось скопировать. Выделите вручную — ' + text, 'err');
       }
     });
   });
@@ -2756,6 +3021,14 @@ window.GARAGE_LOCAL_CATALOG = true;
   const world = gate.querySelector('.gate__world');
   const inside = gate.querySelector('.gate__inside');
   const insideImg = inside.querySelector('img');
+  // The door and the final close-up share the browser's lazy, size-matched picture.
+  const shareWorkshop = () => {
+    if (insideImg.naturalWidth && insideImg.currentSrc) {
+      world.style.setProperty('--workshop-photo', 'url("' + insideImg.currentSrc + '")');
+    }
+  };
+  insideImg.addEventListener('load', shareWorkshop);
+  if (insideImg.complete) shareWorkshop();
   const remote = gate.querySelector('[data-gate-remote]');
   const btn = remote.querySelector('[data-gate-toggle]');
   const meter = remote.querySelector('[data-gate-meter]');
@@ -5475,8 +5748,7 @@ window.GARAGE_LOCAL_CATALOG = true;
   };
 
   // whatever goes wrong with one picker, it stays hidden and the form works as before; site.js goes on
-  const now = moscow(new Date());
-  document.querySelectorAll('[data-vremya]').forEach((root) => {
+  const activate = (root) => {
     let conf = null;
     try { conf = JSON.parse(root.dataset.vremya); } catch (_) { conf = null; }
     const field = document.getElementById(root.dataset.vrFor || '');
@@ -5484,14 +5756,15 @@ window.GARAGE_LOCAL_CATALOG = true;
     try {
       const p = mount(root, conf, field);
       if (!p) return;
-      p.start(now);
+      p.start(moscow(new Date()));
       pickers.push(p);
+      if (pickers.length === 1) watchClock();
     } catch (_) {
       root.hidden = true;
     }
-  });
+  };
 
-  if (pickers.length) {
+  function watchClock() {
     let timer = 0;
     const tick = () => {
       clearTimeout(timer);
@@ -5504,6 +5777,22 @@ window.GARAGE_LOCAL_CATALOG = true;
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') clearTimeout(timer); else tick(); });
     addEventListener('pageshow', (e) => { if (e.persisted) tick(); });
   }
+
+  // No hidden calendars, date formatting or minute timer before the first visit to either form.
+  document.querySelectorAll('[data-vremya]').forEach((root) => {
+    const host = root.closest('dialog, [data-panel]');
+    const shown = () => !host || host.matches('dialog[open], [data-panel].is-active');
+    if (shown() || !('MutationObserver' in window)) {
+      activate(root);
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!shown()) return;
+      observer.disconnect();
+      activate(root);
+    });
+    observer.observe(host, { attributes: true, attributeFilter: ['class', 'open'] });
+  });
 })();
 
 /* ============================================================
